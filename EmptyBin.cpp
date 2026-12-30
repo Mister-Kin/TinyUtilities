@@ -11,6 +11,8 @@
 #include <ios>
 #pragma comment(lib, "Shell32.lib")
 #pragma comment(lib, "User32.lib")
+#pragma comment(linker, "/SUBSYSTEM:WINDOWS")
+#pragma comment(linker, "/ENTRY:mainCRTStartup")
 
 using namespace std;
 
@@ -24,8 +26,35 @@ file_size_structure ConvertFileSizeUnit(__int64 file_size);
 
 int main(int argc, char const *argv[])
 {
-    ShowWindow(FindWindow("ConsoleWindowClass", argv[0]), SW_HIDE);
-    ShowWindow(FindWindow("CASCADIA_HOSTING_WINDOW_CLASS", argv[0]), SW_HIDE);
+    HWND console_window = GetConsoleWindow();
+    if (console_window != NULL)
+        ShowWindow(console_window, SW_HIDE);
+
+    // 已弃用的隐藏窗口方案：
+    // 1. 按命令行参数标题隐藏：FindWindow(NULL, argv[1]) 取窗口句柄，再调用
+    //    SetWindowPos(hwnd, HWND_TOPMOST, -10000, -10000, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_HIDEWINDOW)。
+    //    示例（在 cmd/terminal 中运行）：EmptyBin.exe "命令提示符"
+    //    （第二个参数即目标窗口标题，也可写 "Windows PowerShell"）。
+    //    缺陷：依赖外部传入 argv[1]，标题不匹配即失败，SWP_NOMOVE 与坐标参数自相矛盾。
+    // 2. 清除前台窗口可见样式：GetForegroundWindow() 取前台窗口，
+    //    LONG_PTR style = GetWindowLongPtr(hWnd, GWL_STYLE); style &= ~WS_VISIBLE;
+    //    SetWindowLongPtr(hWnd, GWL_STYLE, style); 缺陷：可能误伤其他窗口，且不触发重绘。
+    //    示例（在 cmd/terminal 中运行 EmptyBin.exe，隐去其自身前台窗口）：
+    //          HWND hWnd = GetForegroundWindow();
+    //          SetWindowLongPtr(hWnd, GWL_STYLE, GetWindowLongPtr(hWnd, GWL_STYLE) & ~WS_VISIBLE);
+    // 3. 按终端窗口类名查找：ShowWindow(FindWindow("Windows.UI.Composition.DesktopWindowContentBridge",
+    //    argv[0]), SW_HIDE) 和 ShowWindow(FindWindow("PseudoConsoleWindow", argv[0]), SW_HIDE)
+    //    （注释称 Terminal 自 v1.18.2822.0 起修改了窗口句柄类名）。缺陷：argv[0] 是程序路径而非
+    //    窗口标题，类名也随终端版本/宿主变化。
+    //    示例（在 Windows Terminal 中运行 EmptyBin.exe）：ShowWindow(FindWindow("PseudoConsoleWindow", argv[0]), SW_HIDE);
+    // 4. 探查窗口类名（调试用）：FindWindow(NULL, "DesktopWindowXamlSource") 找到窗口后调用
+    //    GetClassName(hWnd, className, 256) 取类名并用 std::cout 打印，失败输出 "未找到指定窗口"；
+    //    本身不隐藏窗口。
+    //    示例（在 cmd/terminal 中运行 EmptyBin.exe 查看打印结果）：
+    //          HWND hWnd = FindWindow(NULL, "DesktopWindowXamlSource");
+    //          char className[256];
+    //          GetClassName(hWnd, className, 256);
+    //          std::cout << "窗口类型: " << className << std::endl;
 
     string file_name = "log.txt";
     fstream file;
